@@ -167,6 +167,16 @@ KontoKonfigurasjon.builder()
         .build(),
 ```
 
+Man kan også sette opp en offentlig nøkkel i `KontoKonfigurasjon` som vil bli lastet opp til Fiks IO ved oppstart av klienten. Dette gjør at man slipper å registrere den offentlige nøkkelen manuelt via API eller forvaltningssidene:
+```java
+KontoKonfigurasjon.builder()
+        .kontoId(new KontoId(kontoId))
+        .privatNokkel(privateKey)
+        .publicKey(publicKey)
+        .build(),
+```
+Den offentlige nøkkelen valideres kun mot de private nøklene som er konfigurert dersom den skiller seg fra nøkkelen som allerede er registrert i katalogen; er nøklene like, skjer ingen validering eller opplasting. Merk at dette krever at kontoen har slått på API-basert konfigurasjon – uten dette vil opplasting av offentlig nøkkel feile. Se [docs/AutomaticPublicKeySync.md](docs/AutomaticPublicKeySync.md) for en detaljert gjennomgang av denne funksjonaliteten, inkludert kjente begrensninger.
+
 **privateNokler**: `privateNokler` property forventer en eller flere private key i PKCS#8 format. En privat nøkkel som har PKCS#1 format vil føre til en exception. En PKCS#1 nøkkel kan bli konvertert ved hjelp av denne kommandoen:
 ```powershell
 openssl pkcs8 -topk8 -nocrypt -in <pkcs#1 key file> -out <pkcs#8 key file>
