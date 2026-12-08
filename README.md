@@ -108,11 +108,37 @@ private static IdPortenKonfigurasjon createMaskinportenPortenKonfigurasjon() {
 }
 ```
 
-##### Autentisering med asymmetrisk nøkkel
-Som et alternativ til virksomhetssertifikat kan Maskinporten-autentiseringen settes opp med en asymmetrisk nøkkel
-(privat nøkkel + `keyIdentifier`). `keyIdentifier` settes på `IdPortenKonfigurasjon` og benyttes som JWT `kid`-header,
-mens den private nøkkelen angis via `AsymmetriskNokkelKonfigurasjon` på `FiksIOKonfigurasjon`. Merk at ASiC-E-signering
-fortsatt krever et X.509-sertifikat, så `VirksomhetssertifikatKonfigurasjon` må fortsatt oppgis for å sende/motta meldinger.
+##### Autentisering med asymmetrisk nøkkel (RSA-nøkkelpar)
+I stedet for virksomhetssertifikat kan klienten autentisere seg mot Maskinporten med et eget RSA-nøkkelpar som er
+registrert på Maskinporten-klienten. JWT-granten får da en `kid`-header i stedet for sertifikatet (`x5c`).
+Se [Digdir om JWT-granten](https://docs.digdir.no/docs/Maskinporten/maskinporten_protocol_jwtgrant.html).
+
+**1. Lag et nøkkelpar**
+```shell
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out maskinporten-privat.pem
+openssl pkey -in maskinporten-privat.pem -pubout -out maskinporten-offentlig.pem
+```
+`openssl genpkey` lager den private nøkkelen i PKCS#8-format, som er det formatet eksempelet under leser.
+
+**2. Registrer den offentlige nøkkelen**
+
+Registrer `maskinporten-offentlig.pem` på Maskinporten-klienten hos Digdir, i Samarbeidsportalen eller med
+selvbetjenings-API-et. Noter hvilken `kid` nøkkelen får. Den skal inn i konfigurasjonen som `keyIdentifier`.
+
+**3. Les inn den private nøkkelen**
+```java
+private static PrivateKey lesPrivatNokkel(Path pemFil) throws IOException, GeneralSecurityException {
+    final String base64 = Files.readString(pemFil)
+        .replace("-----BEGIN PRIVATE KEY-----", "")
+        .replace("-----END PRIVATE KEY-----", "")
+        .replaceAll("\\s", "");
+    return KeyFactory.getInstance("RSA")
+        .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(base64)));
+}
+```
+Nøkkelen kan også komme fra en keystore, en HSM eller et hemmelighetshvelv. Klienten trenger bare en `PrivateKey`.
+
+**4. Sett opp klienten**
 ```java
 final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
     .fiksIntegrasjonKonfigurasjon(FiksIntegrasjonKonfigurasjon.builder()
@@ -120,19 +146,33 @@ final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
         .integrasjonPassord(integrationPassword)
         .idPortenKonfigurasjon(IdPortenKonfigurasjon.test()
             .klientId("din klientid")
-            .keyIdentifier("din-key-id")
             .build())
         .build())
     .asymmetriskNokkelKonfigurasjon(AsymmetriskNokkelKonfigurasjon.builder()
-        .privatNokkel(maskinportenPrivateKey)
+        .privatNokkel(lesPrivatNokkel(Path.of("maskinporten-privat.pem")))
+        .keyIdentifier("din-kid")
         .build())
-    .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon) // kreves fortsatt for ASiC-E-signering
+    .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon) // brukes fortsatt til ASiC-E-signering
     .kontoKonfigurasjon(kontoKonfigurasjon)
     .build();
 ```
-`defaultProdConfiguration` og `defaultTestConfiguration` har tilsvarende overloads som tar `keyIdentifier` og
-`AsymmetriskNokkelKonfigurasjon` som ekstra argumenter.
+`defaultProdConfiguration` og `defaultTestConfiguration` har også varianter som tar `AsymmetriskNokkelKonfigurasjon`
+som siste argument.
 
+Merk:
+- **`keyIdentifier` er påkrevd og må være nøyaktig lik `kid`-en hos Digdir.** `AsymmetriskNokkelKonfigurasjon` kan
+  ikke bygges uten den. En tom `keyIdentifier` blir avvist, og det blir også en med mellomrom eller linjeskift først
+  eller sist. Det skjer lett når verdien leses fra en fil eller en miljøvariabel.
+- **ASiC-E-signering bruker fortsatt `VirksomhetssertifikatKonfigurasjon`.** Nøkkelparet erstatter bare
+  sertifikatet i autentiseringen mot Maskinporten.
+- **Bruk `IdPortenKonfigurasjon.test()` og `IdPortenKonfigurasjon.prod()`.** Konstantene `IdPortenKonfigurasjon.TEST`
+  og `IdPortenKonfigurasjon.PROD` er delte builder-instanser og er avviklet (deprecated).
+
+**Bytte nøkkel**
+
+1. Lag et nytt nøkkelpar og registrer den offentlige nøkkelen med en ny `kid`.
+2. Bygg en ny konfigurasjon med den nye nøkkelen og `kid`-en, og opprett en ny `FiksIOKlient`.
+3. Lukk den gamle klienten med `close()`, og fjern deretter den gamle nøkkelen fra Maskinporten-klienten.
 
 For å gjøre det enklere å sette opp standard konfigurasjon for *test* og *prod* miljøene, finnes det i tillegg to funksjoner `defaultProdConfiguration` og `defaultTestConfiguration` for å lage default konfigurasjon. Påkrevde felter angis som argument, slik:
 ```java
