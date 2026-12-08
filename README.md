@@ -141,6 +141,8 @@ Nøkkelen kan også komme fra en keystore, en HSM eller et hemmelighetshvelv. Kl
 **4. Sett opp klienten**
 ```java
 final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
+    .fiksApiKonfigurasjon(FiksApiKonfigurasjon.TEST)
+    .amqpKonfigurasjon(AmqpKonfigurasjon.TEST)
     .fiksIntegrasjonKonfigurasjon(FiksIntegrasjonKonfigurasjon.builder()
         .integrasjonId(integrationId)
         .integrasjonPassord(integrationPassword)
