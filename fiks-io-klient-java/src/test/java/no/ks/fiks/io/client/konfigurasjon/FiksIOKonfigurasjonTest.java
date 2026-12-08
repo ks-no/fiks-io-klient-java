@@ -10,8 +10,10 @@ import java.util.Arrays;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class FiksIOKonfigurasjonTest {
 
@@ -105,40 +107,91 @@ class FiksIOKonfigurasjonTest {
     }
 
     @Test
-    void keyIdentifierLekkerIkkeMellomKall() {
-        final KontoKonfigurasjon kontoKonfigurasjon = KontoKonfigurasjon.builder()
+    void defaultProdConfigurationMedAsymmetriskNokkel() {
+        final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon = asymmetriskNokkelKonfigurasjon();
+
+        final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.defaultProdConfiguration(
+            UUID.randomUUID().toString(),
+            UUID.randomUUID(),
+            UUID.randomUUID().toString(),
+            kontoKonfigurasjon(),
+            virksomhetssertifikatKonfigurasjon(),
+            asymmetriskNokkelKonfigurasjon);
+
+        assertSame(asymmetriskNokkelKonfigurasjon, fiksIOKonfigurasjon.getAsymmetriskNokkelKonfigurasjon());
+        assertEquals("https://maskinporten.no/token", fiksIOKonfigurasjon.getFiksIntegrasjonKonfigurasjon().getIdPortenKonfigurasjon().getAccessTokenUri());
+        assertEquals("https://maskinporten.no/", fiksIOKonfigurasjon.getFiksIntegrasjonKonfigurasjon().getIdPortenKonfigurasjon().getIdPortenAudience());
+    }
+
+    @Test
+    void defaultTestConfigurationMedAsymmetriskNokkel() {
+        final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon = asymmetriskNokkelKonfigurasjon();
+
+        final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.defaultTestConfiguration(
+            UUID.randomUUID().toString(),
+            UUID.randomUUID(),
+            UUID.randomUUID().toString(),
+            kontoKonfigurasjon(),
+            virksomhetssertifikatKonfigurasjon(),
+            asymmetriskNokkelKonfigurasjon);
+
+        assertSame(asymmetriskNokkelKonfigurasjon, fiksIOKonfigurasjon.getAsymmetriskNokkelKonfigurasjon());
+        assertEquals("https://test.maskinporten.no/token", fiksIOKonfigurasjon.getFiksIntegrasjonKonfigurasjon().getIdPortenKonfigurasjon().getAccessTokenUri());
+        assertEquals("https://test.maskinporten.no/", fiksIOKonfigurasjon.getFiksIntegrasjonKonfigurasjon().getIdPortenKonfigurasjon().getIdPortenAudience());
+    }
+
+    @Test
+    void defaultConfigurationUtenAsymmetriskNokkelBrukerVirksomhetssertifikat() {
+        final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.defaultTestConfiguration(
+            UUID.randomUUID().toString(),
+            UUID.randomUUID(),
+            UUID.randomUUID().toString(),
+            kontoKonfigurasjon(),
+            virksomhetssertifikatKonfigurasjon());
+
+        assertNull(fiksIOKonfigurasjon.getAsymmetriskNokkelKonfigurasjon());
+    }
+
+    @Test
+    void defaultConfigurationMedAsymmetriskNokkelAvviserNull() {
+        final String klientId = UUID.randomUUID().toString();
+        final UUID integrasjonId = UUID.randomUUID();
+        final String integrasjonPassord = UUID.randomUUID().toString();
+        final KontoKonfigurasjon kontoKonfigurasjon = kontoKonfigurasjon();
+        final VirksomhetssertifikatKonfigurasjon virksomhetssertifikatKonfigurasjon = virksomhetssertifikatKonfigurasjon();
+
+        assertThrows(NullPointerException.class, () -> FiksIOKonfigurasjon.defaultProdConfiguration(
+            klientId, integrasjonId, integrasjonPassord, kontoKonfigurasjon, virksomhetssertifikatKonfigurasjon, null));
+        assertThrows(NullPointerException.class, () -> FiksIOKonfigurasjon.defaultTestConfiguration(
+            klientId, integrasjonId, integrasjonPassord, kontoKonfigurasjon, virksomhetssertifikatKonfigurasjon, null));
+    }
+
+    @Test
+    void prodOgTestGirNyBuilderForHvertKall() {
+        assertNotSame(IdPortenKonfigurasjon.prod(), IdPortenKonfigurasjon.prod());
+        assertNotSame(IdPortenKonfigurasjon.test(), IdPortenKonfigurasjon.test());
+    }
+
+    private static KontoKonfigurasjon kontoKonfigurasjon() {
+        return KontoKonfigurasjon.builder()
             .kontoId(new KontoId(UUID.randomUUID()))
             .privatNokkel(TestUtil.generatePrivateKey())
             .build();
-        final VirksomhetssertifikatKonfigurasjon virksomhetssertifikatKonfigurasjon = VirksomhetssertifikatKonfigurasjon.builder()
+    }
+
+    private static VirksomhetssertifikatKonfigurasjon virksomhetssertifikatKonfigurasjon() {
+        return VirksomhetssertifikatKonfigurasjon.builder()
             .keyAlias("et alias")
             .keyPassword("PASSWORD")
             .keyStore(TestUtil.readAliceVirksomhetssertifikat())
             .keyStorePassword("PASSWORD")
             .build();
-
-        final FiksIOKonfigurasjon asymmetrisk = FiksIOKonfigurasjon.defaultTestConfiguration(
-            UUID.randomUUID().toString(),
-            UUID.randomUUID(),
-            UUID.randomUUID().toString(),
-            kontoKonfigurasjon,
-            virksomhetssertifikatKonfigurasjon,
-            "min-key-id",
-            AsymmetriskNokkelKonfigurasjon.builder()
-                .privatNokkel(TestUtil.generatePrivateKey())
-                .build());
-        assertEquals("min-key-id", asymmetrisk.getFiksIntegrasjonKonfigurasjon().getIdPortenKonfigurasjon().getKeyIdentifier());
-        assertNotNull(asymmetrisk.getAsymmetriskNokkelKonfigurasjon());
-
-        final FiksIOKonfigurasjon ordinaer = FiksIOKonfigurasjon.defaultTestConfiguration(
-            UUID.randomUUID().toString(),
-            UUID.randomUUID(),
-            UUID.randomUUID().toString(),
-            kontoKonfigurasjon,
-            virksomhetssertifikatKonfigurasjon);
-        assertNull(ordinaer.getFiksIntegrasjonKonfigurasjon().getIdPortenKonfigurasjon().getKeyIdentifier());
-        assertNull(ordinaer.getAsymmetriskNokkelKonfigurasjon());
     }
 
-
+    private static AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon() {
+        return AsymmetriskNokkelKonfigurasjon.builder()
+            .privatNokkel(TestUtil.generatePrivateKey())
+            .keyIdentifier("min-key-id")
+            .build();
+    }
 }

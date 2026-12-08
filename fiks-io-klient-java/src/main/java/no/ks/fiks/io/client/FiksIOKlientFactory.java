@@ -23,8 +23,11 @@ import no.ks.fiks.io.client.send.FiksIOSenderClientWrapper;
 import no.ks.fiks.io.klient.FiksIOUtsendingKlient;
 import no.ks.fiks.io.klient.IntegrasjonAuthenticationStrategy;
 import no.ks.fiks.maskinporten.AccessTokenRequestBuilder;
+import no.ks.fiks.maskinporten.AsymmetricKeyJWSHeaderProvider;
+import no.ks.fiks.maskinporten.JWSHeaderProvider;
 import no.ks.fiks.maskinporten.Maskinportenklient;
 import no.ks.fiks.maskinporten.MaskinportenklientProperties;
+import no.ks.fiks.maskinporten.VirksomhetssertifikatJWSHeaderProvider;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
@@ -32,7 +35,11 @@ import org.apache.hc.core5.util.TimeValue;
 import org.apache.hc.core5.util.VersionInfo;
 
 import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.security.Key;
+import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.time.Duration;
@@ -285,7 +292,7 @@ public class FiksIOKlientFactory {
             .build();
     }
 
-     static Maskinportenklient getMaskinportenKlient(@NonNull FiksIOKonfigurasjon konfigurasjon) {
+    private static Maskinportenklient getMaskinportenKlient(@NonNull FiksIOKonfigurasjon konfigurasjon) {
         MaskinportenklientProperties maskinportenklientProperties = MaskinportenklientProperties.builder()
             .audience(konfigurasjon.getFiksIntegrasjonKonfigurasjon()
                 .getIdPortenKonfigurasjon()
@@ -299,33 +306,50 @@ public class FiksIOKlientFactory {
                 .getAccessTokenUri())
             .build();
 
-        final String keyIdentifier = konfigurasjon.getFiksIntegrasjonKonfigurasjon()
-            .getIdPortenKonfigurasjon()
-            .getKeyIdentifier();
-        final var asymmetriskNokkelKonfigurasjon = konfigurasjon.getAsymmetriskNokkelKonfigurasjon();
+        final MaskinportenNokkel maskinportenNokkel = hentMaskinportenNokkel(konfigurasjon);
+        return Maskinportenklient.builder()
+            .withPrivateKey(maskinportenNokkel.privatNokkel())
+            .usingJwsHeaderProvider(maskinportenNokkel.jwsHeaderProvider())
+            .withProperties(maskinportenklientProperties)
+            .build();
+    }
 
-        if ((keyIdentifier == null) != (asymmetriskNokkelKonfigurasjon == null)) {
-            throw new IllegalStateException("keyIdentifier på IdPortenKonfigurasjon og asymmetriskNokkelKonfigurasjon på FiksIOKonfigurasjon må enten begge være satt (asymmetrisk nøkkel) eller begge være utelatt (virksomhetssertifikat)");
+    /**
+     * Nøkkelen klienten signerer JWT-granten til Maskinporten med, og headeren som forteller Maskinporten
+     * hvilken nøkkel det er: {@code kid} for asymmetrisk nøkkel, {@code x5c} for virksomhetssertifikat.
+     */
+    record MaskinportenNokkel(PrivateKey privatNokkel, JWSHeaderProvider jwsHeaderProvider) {
+    }
+
+    static MaskinportenNokkel hentMaskinportenNokkel(@NonNull FiksIOKonfigurasjon konfigurasjon) {
+        final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon = konfigurasjon.getAsymmetriskNokkelKonfigurasjon();
+        if (asymmetriskNokkelKonfigurasjon != null) {
+            return new MaskinportenNokkel(
+                asymmetriskNokkelKonfigurasjon.getPrivatNokkel(),
+                new AsymmetricKeyJWSHeaderProvider(asymmetriskNokkelKonfigurasjon.getKeyIdentifier()));
         }
 
+        final VirksomhetssertifikatKonfigurasjon virksomhetssertifikatKonfigurasjon = konfigurasjon.getVirksomhetssertifikatKonfigurasjon();
+        final String keyAlias = virksomhetssertifikatKonfigurasjon.getKeyAlias();
+        final KeyStore keyStore = virksomhetssertifikatKonfigurasjon.getKeyStore();
+        final Key privatNokkel;
+        final Certificate sertifikat;
         try {
-            if (keyIdentifier != null) {
-                return Maskinportenklient.builder()
-                    .withPrivateKey(asymmetriskNokkelKonfigurasjon.getPrivatNokkel())
-                    .usingAsymmetricKey(keyIdentifier)
-                    .withProperties(maskinportenklientProperties)
-                    .build();
-            }
-
-            final var keyStore = konfigurasjon.getVirksomhetssertifikatKonfigurasjon().getKeyStore();
-            return Maskinportenklient.builder()
-                .withPrivateKey((PrivateKey) keyStore.getKey(konfigurasjon.getVirksomhetssertifikatKonfigurasjon().getKeyAlias(), konfigurasjon.getVirksomhetssertifikatKonfigurasjon().getKeyPassword().toCharArray()))
-                .usingVirksomhetssertifikat((X509Certificate) keyStore.getCertificate(konfigurasjon.getVirksomhetssertifikatKonfigurasjon().getKeyAlias()))
-                .withProperties(maskinportenklientProperties)
-                .build();
-        } catch (Exception e) {
+            privatNokkel = keyStore.getKey(keyAlias, virksomhetssertifikatKonfigurasjon.getKeyPassword().toCharArray());
+            sertifikat = keyStore.getCertificate(keyAlias);
+        } catch (GeneralSecurityException e) {
             throw new RuntimeException(e);
         }
+
+        if (!(privatNokkel instanceof PrivateKey)) {
+            throw new IllegalStateException("Fant ingen privat nøkkel med alias '" + keyAlias + "' i keystoren i VirksomhetssertifikatKonfigurasjon.");
+        }
+        if (!(sertifikat instanceof X509Certificate)) {
+            throw new IllegalStateException("Fant ikke noe X.509-sertifikat med alias '" + keyAlias + "' i keystoren i VirksomhetssertifikatKonfigurasjon.");
+        }
+        return new MaskinportenNokkel(
+            (PrivateKey) privatNokkel,
+            new VirksomhetssertifikatJWSHeaderProvider((X509Certificate) sertifikat));
     }
 
     private static FiksIOSender getFiksIOSender(final FiksIOUtsendingKlient fiksIOUtsendingKlient) {

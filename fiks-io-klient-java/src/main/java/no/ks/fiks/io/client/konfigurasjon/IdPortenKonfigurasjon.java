@@ -29,13 +29,6 @@ public class IdPortenKonfigurasjon {
     @NonNull
     private String klientId;
 
-    /**
-     * Valgfritt. Settes som JWT {@code kid}-header ved bruk av asymmetrisk nøkkel for
-     * Maskinporten-autentisering. Når denne er satt benyttes asymmetrisk nøkkel
-     * (se {@link AsymmetriskNokkelKonfigurasjon}) i stedet for virksomhetssertifikat for autentisering.
-     */
-    private String keyIdentifier;
-
     public static class IdPortenKonfigurasjonBuilder {
     }
 
@@ -63,8 +56,9 @@ public class IdPortenKonfigurasjon {
     /**
      * Builder med ferdig prod config. Trenger klientId.
      *
-     * @deprecated Dette er en delt, muterbar builder-instans. Verdier satt på den (f.eks. {@code keyIdentifier})
-     * lekker mellom kall i samme JVM. Bruk {@link #prod()} som returnerer en frisk builder for hvert kall.
+     * @deprecated Dette er én builder-instans som deles av hele JVM-en. Alt som settes på den, blir liggende
+     * til neste kall, og samtidige kall kan få hverandres {@code klientId}. Bruk {@link #prod()}, som
+     * returnerer en ny builder for hvert kall.
      */
     @Deprecated
     public static final IdPortenKonfigurasjonBuilder PROD = IdPortenKonfigurasjon.builder()
@@ -84,8 +78,9 @@ public class IdPortenKonfigurasjon {
     /**
      * Builder med ferdig TEST config. Kan brukes mot Fiks IO sitt testmiljø. Trenger klientId.
      *
-     * @deprecated Dette er en delt, muterbar builder-instans. Verdier satt på den (f.eks. {@code keyIdentifier})
-     * lekker mellom kall i samme JVM. Bruk {@link #test()} som returnerer en frisk builder for hvert kall.
+     * @deprecated Dette er én builder-instans som deles av hele JVM-en. Alt som settes på den, blir liggende
+     * til neste kall, og samtidige kall kan få hverandres {@code klientId}. Bruk {@link #test()}, som
+     * returnerer en ny builder for hvert kall.
      */
     @Deprecated
     public static final IdPortenKonfigurasjonBuilder TEST = IdPortenKonfigurasjon.builder()

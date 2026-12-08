@@ -37,9 +37,9 @@ public class FiksIOKonfigurasjon {
     @NonNull private FiksIntegrasjonKonfigurasjon fiksIntegrasjonKonfigurasjon;
 
     /**
-     * Ikke påkrevd. Asymmetrisk nøkkel som benyttes til Maskinporten-autentisering, som et alternativ
-     * til {@link VirksomhetssertifikatKonfigurasjon}. Brukes sammen med {@code keyIdentifier} på
-     * {@link IdPortenKonfigurasjon}. Se {@link AsymmetriskNokkelKonfigurasjon}.
+     * Ikke påkrevd. Når den er satt, autentiserer klienten mot Maskinporten med denne nøkkelen og {@code kid}
+     * i stedet for med virksomhetssertifikatet. {@link VirksomhetssertifikatKonfigurasjon} brukes fortsatt
+     * til ASiC-E-signering. Se {@link AsymmetriskNokkelKonfigurasjon}.
      */
     private AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon;
 
@@ -119,7 +119,7 @@ public class FiksIOKonfigurasjon {
 
     /**
      * Oppretter prod-konfigurasjon som autentiserer mot Maskinporten med asymmetrisk nøkkel
-     * (privat nøkkel + {@code keyIdentifier}) i stedet for virksomhetssertifikat.
+     * (privat nøkkel og {@code kid}) i stedet for virksomhetssertifikat.
      * {@code virksomhetssertifikatKonfigurasjon} kreves fortsatt for ASiC-E-signering.
      */
     public static FiksIOKonfigurasjon defaultProdConfiguration(
@@ -128,8 +128,7 @@ public class FiksIOKonfigurasjon {
         final String integrasjonPassord,
         final KontoKonfigurasjon kontoKonfigurasjon,
         final VirksomhetssertifikatKonfigurasjon virksomhetssertifikatKonfigurasjon,
-        final String keyIdentifier,
-        final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon) {
+        @NonNull final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon) {
 
         return FiksIOKonfigurasjon.builder()
             .fiksApiKonfigurasjon(FiksApiKonfigurasjon.PROD)
@@ -137,7 +136,6 @@ public class FiksIOKonfigurasjon {
             .fiksIntegrasjonKonfigurasjon(FiksIntegrasjonKonfigurasjon.builder()
                 .idPortenKonfigurasjon(IdPortenKonfigurasjon.prod()
                     .klientId(klientId)
-                    .keyIdentifier(keyIdentifier)
                     .build())
                 .integrasjonId(integrasjonId)
                 .integrasjonPassord(integrasjonPassord)
@@ -150,7 +148,7 @@ public class FiksIOKonfigurasjon {
 
     /**
      * Oppretter test-konfigurasjon som autentiserer mot Maskinporten med asymmetrisk nøkkel
-     * (privat nøkkel + {@code keyIdentifier}) i stedet for virksomhetssertifikat.
+     * (privat nøkkel og {@code kid}) i stedet for virksomhetssertifikat.
      * {@code virksomhetssertifikatKonfigurasjon} kreves fortsatt for ASiC-E-signering.
      */
     public static FiksIOKonfigurasjon defaultTestConfiguration(
@@ -159,8 +157,7 @@ public class FiksIOKonfigurasjon {
         final String integrasjonPassord,
         final KontoKonfigurasjon kontoKonfigurasjon,
         final VirksomhetssertifikatKonfigurasjon virksomhetssertifikatKonfigurasjon,
-        final String keyIdentifier,
-        final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon) {
+        @NonNull final AsymmetriskNokkelKonfigurasjon asymmetriskNokkelKonfigurasjon) {
 
         return FiksIOKonfigurasjon.builder()
             .fiksApiKonfigurasjon(FiksApiKonfigurasjon.TEST)
@@ -168,7 +165,6 @@ public class FiksIOKonfigurasjon {
             .fiksIntegrasjonKonfigurasjon(FiksIntegrasjonKonfigurasjon.builder()
                 .idPortenKonfigurasjon(IdPortenKonfigurasjon.test()
                     .klientId(klientId)
-                    .keyIdentifier(keyIdentifier)
                     .build())
                 .integrasjonId(integrasjonId)
                 .integrasjonPassord(integrasjonPassord)

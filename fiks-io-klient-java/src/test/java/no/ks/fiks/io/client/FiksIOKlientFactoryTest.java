@@ -1,5 +1,8 @@
 package no.ks.fiks.io.client;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import no.ks.fiks.io.client.FiksIOKlientFactory.MaskinportenNokkel;
 import no.ks.fiks.io.client.konfigurasjon.AsymmetriskNokkelKonfigurasjon;
 import no.ks.fiks.io.client.konfigurasjon.FiksApiKonfigurasjon;
 import no.ks.fiks.io.client.konfigurasjon.FiksIOKonfigurasjon;
@@ -8,18 +11,21 @@ import no.ks.fiks.io.client.konfigurasjon.IdPortenKonfigurasjon;
 import no.ks.fiks.io.client.konfigurasjon.KontoKonfigurasjon;
 import no.ks.fiks.io.client.konfigurasjon.VirksomhetssertifikatKonfigurasjon;
 import no.ks.fiks.io.client.model.KontoId;
-import no.ks.fiks.maskinporten.Maskinportenklient;
-import com.nimbusds.jose.JWSHeader;
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
+import java.security.KeyPairGenerator;
+import java.security.KeyStore;
+import java.security.NoSuchAlgorithmException;
+import java.security.PrivateKey;
 import java.util.Arrays;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FiksIOKlientFactoryTest {
 
@@ -39,31 +45,30 @@ class FiksIOKlientFactoryTest {
             .build();
     }
 
-    private static FiksIntegrasjonKonfigurasjon fiksIntegrasjonKonfigurasjon(IdPortenKonfigurasjon idPortenKonfigurasjon) {
+    private static FiksIntegrasjonKonfigurasjon fiksIntegrasjonKonfigurasjon() {
         return FiksIntegrasjonKonfigurasjon.builder()
             .integrasjonId(UUID.randomUUID())
             .integrasjonPassord(UUID.randomUUID().toString())
-            .idPortenKonfigurasjon(idPortenKonfigurasjon)
+            .idPortenKonfigurasjon(IdPortenKonfigurasjon.builder()
+                .accessTokenUri("http://localhost")
+                .idPortenAudience("audience")
+                .klientId(UUID.randomUUID().toString())
+                .build())
             .build();
     }
 
-    private static JWSHeader jwsHeader(Maskinportenklient maskinportenklient) {
+    private static PrivateKey nyPrivatNokkel() {
         try {
-            final Field field = Maskinportenklient.class.getDeclaredField("jwsHeader");
-            field.setAccessible(true);
-            return (JWSHeader) field.get(maskinportenklient);
-        } catch (ReflectiveOperationException e) {
+            final KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            return generator.generateKeyPair().getPrivate();
+        } catch (NoSuchAlgorithmException e) {
             throw new RuntimeException(e);
         }
     }
 
     @Test
     void build() {
-        final IdPortenKonfigurasjon idPortenKonfigurasjon = IdPortenKonfigurasjon.builder()
-            .accessTokenUri("http://localhost")
-            .idPortenAudience("audience")
-            .klientId(UUID.randomUUID().toString())
-            .build();
         final FiksApiKonfigurasjon fiksApiKonfigurasjon = FiksApiKonfigurasjon.builder()
             .host("localhost")
             .port(9190)
@@ -71,92 +76,89 @@ class FiksIOKlientFactoryTest {
         final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
             .kontoKonfigurasjon(kontoKonfigurasjon())
             .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon())
-            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon(idPortenKonfigurasjon))
+            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon())
             .fiksApiKonfigurasjon(fiksApiKonfigurasjon)
             .build();
         assertThrows(RuntimeException.class, () -> new FiksIOKlientFactory(fiksIOKonfigurasjon).build());
     }
 
     @Test
-    void getMaskinportenKlientBrukerVirksomhetssertifikatNarKeyIdentifierIkkeErSatt() {
-        final IdPortenKonfigurasjon idPortenKonfigurasjon = IdPortenKonfigurasjon.builder()
-            .accessTokenUri("http://localhost")
-            .idPortenAudience("audience")
-            .klientId(UUID.randomUUID().toString())
-            .build();
+    void hentMaskinportenNokkelBrukerVirksomhetssertifikatUtenAsymmetriskNokkel() {
         final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
             .kontoKonfigurasjon(kontoKonfigurasjon())
             .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon())
-            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon(idPortenKonfigurasjon))
+            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon())
             .build();
 
-        final Maskinportenklient maskinportenklient = FiksIOKlientFactory.getMaskinportenKlient(fiksIOKonfigurasjon);
-        assertNotNull(maskinportenklient);
+        final MaskinportenNokkel maskinportenNokkel = FiksIOKlientFactory.hentMaskinportenNokkel(fiksIOKonfigurasjon);
 
-        final JWSHeader jwsHeader = jwsHeader(maskinportenklient);
-        assertNotNull(jwsHeader.getX509CertChain());
+        assertNotNull(maskinportenNokkel.privatNokkel());
+        final JWSHeader jwsHeader = maskinportenNokkel.jwsHeaderProvider().buildJWSHeader();
+        assertEquals(JWSAlgorithm.RS256, jwsHeader.getAlgorithm());
+        assertEquals(1, jwsHeader.getX509CertChain().size());
         assertNull(jwsHeader.getKeyID());
     }
 
     @Test
-    void getMaskinportenKlientBrukerAsymmetriskNokkelNarKeyIdentifierErSatt() {
-        final IdPortenKonfigurasjon idPortenKonfigurasjon = IdPortenKonfigurasjon.builder()
-            .accessTokenUri("http://localhost")
-            .idPortenAudience("audience")
-            .klientId(UUID.randomUUID().toString())
-            .keyIdentifier("min-key-id")
-            .build();
+    void hentMaskinportenNokkelBrukerAsymmetriskNokkelNarDenErSatt() {
+        final PrivateKey privatNokkel = nyPrivatNokkel();
         final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
             .kontoKonfigurasjon(kontoKonfigurasjon())
             .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon())
-            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon(idPortenKonfigurasjon))
+            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon())
             .asymmetriskNokkelKonfigurasjon(AsymmetriskNokkelKonfigurasjon.builder()
-                .privatNokkel(TestUtil.generatePrivateKey())
+                .privatNokkel(privatNokkel)
+                .keyIdentifier("min-key-id")
                 .build())
             .build();
 
-        final Maskinportenklient maskinportenklient = FiksIOKlientFactory.getMaskinportenKlient(fiksIOKonfigurasjon);
-        assertNotNull(maskinportenklient);
+        final MaskinportenNokkel maskinportenNokkel = FiksIOKlientFactory.hentMaskinportenNokkel(fiksIOKonfigurasjon);
 
-        final JWSHeader jwsHeader = jwsHeader(maskinportenklient);
+        assertSame(privatNokkel, maskinportenNokkel.privatNokkel());
+        final JWSHeader jwsHeader = maskinportenNokkel.jwsHeaderProvider().buildJWSHeader();
+        assertEquals(JWSAlgorithm.RS256, jwsHeader.getAlgorithm());
         assertEquals("min-key-id", jwsHeader.getKeyID());
         assertNull(jwsHeader.getX509CertChain());
     }
 
     @Test
-    void getMaskinportenKlientFeilerNarKeyIdentifierErSattUtenAsymmetriskNokkelKonfigurasjon() {
-        final IdPortenKonfigurasjon idPortenKonfigurasjon = IdPortenKonfigurasjon.builder()
-            .accessTokenUri("http://localhost")
-            .idPortenAudience("audience")
-            .klientId(UUID.randomUUID().toString())
-            .keyIdentifier("min-key-id")
-            .build();
+    void hentMaskinportenNokkelFeilerMedUkjentKeyAlias() {
         final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
             .kontoKonfigurasjon(kontoKonfigurasjon())
-            .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon())
-            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon(idPortenKonfigurasjon))
+            .virksomhetssertifikatKonfigurasjon(VirksomhetssertifikatKonfigurasjon.builder()
+                .keyStorePassword("PASSWORD")
+                .keyStore(TestUtil.readAliceVirksomhetssertifikat())
+                .keyAlias("ukjent alias")
+                .keyPassword("PASSWORD")
+                .build())
+            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon())
             .build();
 
-        assertThrows(RuntimeException.class, () -> FiksIOKlientFactory.getMaskinportenKlient(fiksIOKonfigurasjon));
+        final IllegalStateException feil = assertThrows(IllegalStateException.class, () -> FiksIOKlientFactory.hentMaskinportenNokkel(fiksIOKonfigurasjon));
+        assertTrue(feil.getMessage().contains("'ukjent alias'"));
     }
 
     @Test
-    void getMaskinportenKlientFeilerNarAsymmetriskNokkelKonfigurasjonErSattUtenKeyIdentifier() {
-        final IdPortenKonfigurasjon idPortenKonfigurasjon = IdPortenKonfigurasjon.builder()
-            .accessTokenUri("http://localhost")
-            .idPortenAudience("audience")
-            .klientId(UUID.randomUUID().toString())
-            .build();
+    void hentMaskinportenNokkelFeilerNarAliasBareHarSertifikat() throws Exception {
+        final KeyStore aliceKeyStore = TestUtil.readAliceVirksomhetssertifikat();
+        final KeyStore keyStoreUtenPrivatNokkel = KeyStore.getInstance("PKCS12");
+        keyStoreUtenPrivatNokkel.load(null, null);
+        keyStoreUtenPrivatNokkel.setCertificateEntry("bare sertifikat", aliceKeyStore.getCertificate("et alias"));
+
         final FiksIOKonfigurasjon fiksIOKonfigurasjon = FiksIOKonfigurasjon.builder()
             .kontoKonfigurasjon(kontoKonfigurasjon())
-            .virksomhetssertifikatKonfigurasjon(virksomhetssertifikatKonfigurasjon())
-            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon(idPortenKonfigurasjon))
-            .asymmetriskNokkelKonfigurasjon(AsymmetriskNokkelKonfigurasjon.builder()
-                .privatNokkel(TestUtil.generatePrivateKey())
+            .virksomhetssertifikatKonfigurasjon(VirksomhetssertifikatKonfigurasjon.builder()
+                .keyStorePassword("PASSWORD")
+                .keyStore(keyStoreUtenPrivatNokkel)
+                .keyAlias("bare sertifikat")
+                .keyPassword("PASSWORD")
                 .build())
+            .fiksIntegrasjonKonfigurasjon(fiksIntegrasjonKonfigurasjon())
             .build();
 
-        assertThrows(RuntimeException.class, () -> FiksIOKlientFactory.getMaskinportenKlient(fiksIOKonfigurasjon));
+        final IllegalStateException feil = assertThrows(IllegalStateException.class, () -> FiksIOKlientFactory.hentMaskinportenNokkel(fiksIOKonfigurasjon));
+        assertTrue(feil.getMessage().contains("privat nøkkel"));
+        assertTrue(feil.getMessage().contains("'bare sertifikat'"));
     }
 
 }
