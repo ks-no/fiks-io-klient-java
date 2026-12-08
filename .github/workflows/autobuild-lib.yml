@@ -1,0 +1,32 @@
+name: Autobuild library for all branches, does not release
+
+on:
+  push:
+    branches:
+      - '**'
+      - '!dependabot/**'
+      - '!combined-prs-branch'
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Kjører ved manuell start, ved push til alle brancher unntatt dependabot og
+    # combined-prs-branch, og ved pull requests fra dependabot (som ikke får push-bygg).
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'dependabot/'))
+    # Det den delte workflowen trenger: tagger og commits (contents), check run for
+    # komponenttestene (checks) og OIDC mot AWS for Dependency-Track (id-token).
+    permissions:
+      contents: write
+      checks: write
+      id-token: write
+    uses: ks-no/github-actions-public/.github/workflows/java-library-maven-central-build.yml@main
+    with:
+      java_version: 'java17'
+      is_release: false
+      component_test_project: 'fiks-io-klient-java-komponent-test'
+    secrets: inherit

@@ -1,0 +1,43 @@
+name: Build and Release Library
+
+on:
+  workflow_dispatch:
+    inputs:
+      # Velg enten semver_increment eller version, ikke begge.
+      # Er begge satt, feiler den delte workflowen.
+      semver_increment:
+        description: 'Neste versjon regnet fra siste tag (next major/minor/patch). Feiler hvis version også er satt.'
+        required: false
+        type: choice
+        options:
+          - ''
+          - next major
+          - next minor
+          - next patch
+      version:
+        description: 'Eksakt versjonsnummer (X.Y.Z). Feiler hvis semver_increment også er satt.'
+        required: false
+      is_release:
+        description: 'Er dette en release?'
+        required: true
+        type: boolean
+        default: false
+      reviewer:
+        description: 'GitHub-brukernavnet til den som har gjort review'
+        required: true
+
+jobs:
+  build:
+    permissions:
+      contents: write
+      checks: write
+      id-token: write
+    uses: ks-no/github-actions-public/.github/workflows/java-library-maven-central-build.yml@main
+    with:
+      java_version: 'java17'
+      semver_increment: ${{ inputs.semver_increment }}
+      version: ${{ inputs.version }}
+      is_release: ${{ inputs.is_release }}
+      reviewer: ${{ inputs.reviewer }}
+      component_test_project: 'fiks-io-klient-java-komponent-test'
+    secrets: inherit
